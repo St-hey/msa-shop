@@ -1,0 +1,81 @@
+order:
+  max-quantity: 10
+
+server:
+  tomcat:
+    threads:
+      max: 20
+
+spring:
+  datasource:
+    url: jdbc:mariadb://localhost:3306/orderdb
+    username: orders
+    password: orders1234
+  kafka:
+    bootstrap-servers: localhost:9092
+    producer:
+      value-serializer: org.springframework.kafka.support.serializer.JacksonJsonSerializer
+      properties:
+        "[spring.json.add.type.headers]": false
+    consumer:
+      group-id: order-service
+      auto-offset-reset: earliest
+      value-deserializer: org.springframework.kafka.support.serializer.JacksonJsonDeserializer
+      properties:
+        "[spring.json.use.type.headers]": false
+  cloud:
+    openfeign:
+      client:
+        config:
+          default:
+            connectTimeout: 1000
+            readTimeout: 3000
+          product-service:
+            loggerLevel: full
+          payment-service:
+            readTimeout: 8000
+    circuitbreaker:
+      resilience4j:
+        enableSemaphoreDefaultBulkhead: true
+
+resilience4j:
+  circuitbreaker:
+    instances:
+      payment:
+        slidingWindowType: COUNT_BASED
+        slidingWindowSize: 10
+        minimumNumberOfCalls: 5
+        failureRateThreshold: 50
+        waitDurationInOpenState: 10s
+        permittedNumberOfCallsInHalfOpenState: 3
+      product:
+        slidingWindowType: COUNT_BASED
+        slidingWindowSize: 20
+        minimumNumberOfCalls: 10
+        failureRateThreshold: 60
+        waitDurationInOpenState: 10s
+        permittedNumberOfCallsInHalfOpenState: 3
+        ignoreExceptions:
+          - com.example.shop.common.NotFoundException
+  timelimiter:
+    instances:
+      payment:
+        timeoutDuration: 1s
+  retry:
+    instances:
+      product:
+        maxAttempts: 3
+        waitDuration: 200ms
+        enableExponentialBackoff: true
+        exponentialBackoffMultiplier: 2
+        ignoreExceptions:
+          - com.example.shop.common.NotFoundException
+  bulkhead:
+    instances:
+      payment:
+        maxConcurrentCalls: 5
+        maxWaitDuration: 0
+
+logging:
+  level:
+    com.example.shop.order.client.ProductClient: DEBUG

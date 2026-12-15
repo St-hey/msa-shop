@@ -1,0 +1,76 @@
+spring:
+  cloud:
+    gateway:
+      server:
+        webflux:
+          routes:
+            - id: order-route
+              uri: lb://order-service
+              predicates:
+                - Path=/orders/**
+              filters:
+                - AddRequestHeader=X-From-Gateway, true
+                - name: Logging
+                  args:
+                    label: 주문
+                - name: CircuitBreaker
+                  args:
+                    name: orderRoute
+                    fallbackUri: forward:/fallback/orders
+            - id: order-v1-route
+              uri: lb://order-service
+              predicates:
+                - Path=/v1/orders/**
+              filters:
+                - AddRequestHeader=X-From-Gateway, true
+                - RewritePath=/v1/?(?<segment>.*), /$\{segment}
+            - id: product-v1-route
+              uri: lb://product-service
+              predicates:
+                - Path=/v1/products/**
+              filters:
+                - StripPrefix=1
+            - id: member-v1-route
+              uri: lb://member-service
+              predicates:
+                - Path=/v1/members/**
+              filters:
+                - StripPrefix=1
+            - id: product-admin-route
+              uri: lb://product-service
+              predicates:
+                - Path=/products/**
+                - Method=POST
+              filters:
+                - RequireRole=ADMIN,SELLER
+            - id: product-route
+              uri: lb://product-service
+              predicates:
+                - Path=/products/**
+            - id: store-route
+              uri: lb://product-service
+              predicates:
+                - Path=/stores/**
+            - id: member-route
+              uri: lb://member-service
+              predicates:
+                - Path=/members/**
+            - id: payment-route
+              uri: lb://payment-service
+              predicates:
+                - Path=/payments/**
+
+resilience4j:
+  circuitbreaker:
+    instances:
+      orderRoute:
+        slidingWindowType: COUNT_BASED
+        slidingWindowSize: 10
+        minimumNumberOfCalls: 5
+        failureRateThreshold: 50
+        waitDurationInOpenState: 10s
+        permittedNumberOfCallsInHalfOpenState: 3
+  timelimiter:
+    instances:
+      orderRoute:
+        timeoutDuration: 4s

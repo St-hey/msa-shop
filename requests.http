@@ -1,0 +1,973 @@
+@host = http://localhost:8000
+
+# 초기 계정
+#   일반 회원  user@example.com  / password1234   (회원 번호 1, 역할 USER)
+#   관리자     admin@example.com / admin1234      (역할 ADMIN)
+#   판매자     seller@example.com / seller1234    (역할 SELLER. Day 10 부터)
+#   우수 회원  vip@example.com / vip12345         (역할 USER, 등급 VIP. Day 10 부터)
+# 로그인 응답의 accessToken 값을 아래 두 줄에 붙여 넣는다. 토큰은 30분 뒤 만료된다
+@userToken = 여기에_일반_회원_토큰
+@adminToken = 여기에_관리자_토큰
+@sellerToken = 여기에_판매자_토큰
+@vipToken = 여기에_우수_회원_토큰
+# "판매자가 상점을 연다" 응답의 id 를 적는다
+@sellerStoreId = 3
+# "내 주문 만들기", "남의 주문 만들기" 응답의 id 를 적는다
+@myOrderId = 1
+@otherOrderId = 2
+# "상점 열기" 응답의 id 를 적는다
+@myStoreId = 1
+@otherStoreId = 2
+# 설정 서버. 게이트웨이를 거치지 않는다
+@config = http://localhost:8888
+# 주문 서비스의 포트. Eureka 화면(localhost:8761)에서 확인해 적는다. Day 15 는 고정 포트 8081 로 띄운다
+@orderPort = 여기에_주문_서비스_포트
+
+### 일반 회원 로그인 (200, accessToken)
+POST {{host}}/members/login
+Content-Type: application/json
+
+{
+  "email": "user@example.com",
+  "password": "password1234"
+}
+
+### 관리자 로그인 (200, accessToken)
+POST {{host}}/members/login
+Content-Type: application/json
+
+{
+  "email": "admin@example.com",
+  "password": "admin1234"
+}
+
+### 틀린 비밀번호 (401)
+POST {{host}}/members/login
+Content-Type: application/json
+
+{
+  "email": "user@example.com",
+  "password": "wrong-password"
+}
+
+### 열린 경로: 상품 조회는 토큰 없이 된다 (200)
+GET {{host}}/products
+
+### 열린 경로: 회원 가입은 토큰 없이 된다 (201. 이미 가입한 이메일이면 409)
+POST {{host}}/members
+Content-Type: application/json
+
+{
+  "email": "kim@example.com",
+  "password": "password1234",
+  "name": "김주문"
+}
+
+### 내 주문 만들기. 본문에 memberId 가 없다. 게이트웨이가 붙인 X-User-Id 를 쓴다 (201)
+POST {{host}}/orders
+Authorization: Bearer {{userToken}}
+Content-Type: application/json
+
+{
+  "productId": 1,
+  "quantity": 2
+}
+
+### 남의 주문 만들기. 관리자 토큰으로 주문한다 (201)
+POST {{host}}/orders
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "productId": 2,
+  "quantity": 1
+}
+
+### 상점 열기. 관리자가 자기 상점을 연다 (201). 응답의 id 를 @myStoreId 에 적는다
+POST {{host}}/stores
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "name": "관리자 상점"
+}
+
+### 상점 열기. 일반 회원이 상점을 연다 (201). 응답의 id 를 @otherStoreId 에 적는다
+POST {{host}}/stores
+Authorization: Bearer {{userToken}}
+Content-Type: application/json
+
+{
+  "name": "길동 상점"
+}
+
+### 자기 상점에 상품 등록 (201)
+POST {{host}}/products
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "name": "웹캠",
+  "price": 55000,
+  "stock": 50,
+  "origin": "대한민국",
+  "storeId": {{myStoreId}}
+}
+
+### 남의 상점에 상품 등록 (403. 상품 서비스가 막는다)
+POST {{host}}/products
+Authorization: Bearer {{adminToken}}
+Content-Type: application/json
+
+{
+  "name": "웹캠",
+  "price": 55000,
+  "stock": 50,
+  "origin": "대한민국",
+  "storeId": {{otherStoreId}}
+}
+
+### 상점별 상품 목록
+GET {{host}}/stores/{{myStoreId}}/products
+Authorization: Bearer {{adminToken}}
+
+### 회원의 주문 내역 (토큰이 있어야 한다)
+GET {{host}}/members/1/orders
+Authorization: Bearer {{userToken}}
+
+### 게이트웨이의 전역 필터와 순서 값 (게이트웨이 자신의 끝점이라 토큰 검증 필터를 지나지 않는다)
+GET {{host}}/actuator/gateway/globalfilters
+
+### ─────────────────────────────────────────────
+### 확인 요청 다섯 개. 보내기 전에 응답 코드와 막는 자리를 먼저 적는다
+### ─────────────────────────────────────────────
+
+### 확인 1. 토큰 없이 주문 조회
+GET {{host}}/orders/{{myOrderId}}
+
+### 확인 2. 글자 하나를 바꾼 토큰으로 주문 조회 (맨 끝에 x 를 붙였다)
+GET {{host}}/orders/{{myOrderId}}
+Authorization: Bearer {{userToken}}x
+
+### 확인 3. 일반 회원 토큰으로 상품 등록
+POST {{host}}/products
+Authorization: Bearer {{userToken}}
+Content-Type: application/json
+
+{
+  "name": "노트북",
+  "price": 1,
+  "stock": 999
+}
+
+### 확인 4. 일반 회원 토큰으로 남의 주문 조회
+GET {{host}}/orders/{{otherOrderId}}
+Authorization: Bearer {{userToken}}
+
+### 확인 5. 일반 회원 토큰으로 내 주문 조회
+GET {{host}}/orders/{{myOrderId}}
+Authorization: Bearer {{userToken}}
+
+### ─────────────────────────────────────────────
+### Day 7. 설정 서버
+### ─────────────────────────────────────────────
+
+### 설정 서버가 내주는 주문 서비스의 설정 (기본 프로필)
+GET {{config}}/order-service/default
+
+### dev 프로필의 설정. propertySources 의 순서를 본다
+GET {{config}}/order-service/dev
+
+### 게이트웨이와 회원 서비스의 설정
+GET {{config}}/gateway-service/default
+
+###
+GET {{config}}/member-service/default
+
+### 한도보다 많은 수량으로 주문 (400. 기본 프로필은 10개까지)
+POST {{host}}/orders
+Authorization: Bearer {{userToken}}
+Content-Type: application/json
+
+{
+  "productId": 1,
+  "quantity": 11
+}
+
+### 주문 서비스가 가진 값과 그 값을 준 곳 (configserver: 로 시작하는 속성 소스)
+GET http://localhost:{{orderPort}}/actuator/env/order.max-quantity
+
+### 수량 60개 주문. dev 프로필에서 refresh 전과 후에 한 번씩 보낸다
+POST {{host}}/orders
+Authorization: Bearer {{userToken}}
+Content-Type: application/json
+
+{
+  "productId": 1,
+  "quantity": 60
+}
+
+### 주문 서비스에 설정을 다시 읽게 한다. 응답은 바뀐 키의 이름이다
+POST http://localhost:{{orderPort}}/actuator/refresh
+
+### ─────────────────────────────────────────────
+### Day 8. Bus 로 한 번에 반영한다
+### ─────────────────────────────────────────────
+
+### 1. 지금 값 확인. 두 번 보내면 두 인스턴스가 번갈아 답한다 (응답의 port 가 다르다)
+GET {{host}}/orders/policy
+Authorization: Bearer {{userToken}}
+
+### 2. 설정 저장소에서 값을 바꾸고 커밋한 뒤, 한 번만 호출한다 (응답 204)
+POST {{config}}/actuator/busrefresh
+
+### 3. 주문 서비스의 모든 인스턴스에만 보낸다
+POST {{config}}/actuator/busrefresh/order-service:**
+
+### 4. 인스턴스 하나에만 보낸다 (서비스 이름:포트). 포트를 --server.port 로 정해 띄운 인스턴스에만 맞는다
+POST {{config}}/actuator/busrefresh/order-service:8081
+
+### ─────────────────────────────────────────────
+### Day 8. 비밀 값을 암호문으로 바꾼다
+### ─────────────────────────────────────────────
+
+### 암호문 만들기. 본문에 평문만 적는다. 보낼 때마다 다른 값이 나온다
+POST {{config}}/encrypt
+Content-Type: text/plain
+
+shop1234
+
+### 암호문 풀어 보기. 본문에 암호문만 적는다 ({cipher} 는 빼고)
+POST {{config}}/decrypt
+Content-Type: text/plain
+
+여기에_암호문
+
+### 설정 서버가 풀어서 내주는 값. spring.rabbitmq.password 가 평문으로 보인다
+GET {{config}}/order-service/default
+
+### ─────────────────────────────────────────────
+### Day 9. 상품 서비스와 서비스 간 호출
+### ─────────────────────────────────────────────
+
+### 상품 목록. 이제 상품 서비스가 답한다 (주소와 응답 모양은 어제와 같다)
+GET {{host}}/products
+
+### 주문. 응답의 price 와 totalPrice 는 주문 서비스가 상품 서비스에 물어서 받은 값이다 (201)
+POST {{host}}/orders
+Authorization: Bearer {{userToken}}
+Content-Type: application/json
+
+{
+  "productId": 1,
+  "quantity": 2
+}
+
+### 주문한 상품의 재고. 주문 수량만큼 줄었다
+GET {{host}}/products/1
+
+### 없는 상품 주문 (404. ErrorDecoder 를 넣기 전에는 500)
+POST {{host}}/orders
+Authorization: Bearer {{userToken}}
+Content-Type: application/json
+
+{
+  "productId": 999999,
+  "quantity": 1
+}
+
+### 재고보다 많은 수량 주문 (409 "재고가 부족합니다"). 5번 상품의 재고는 10개다. 두 번 보낸다
+POST {{host}}/orders
+Authorization: Bearer {{userToken}}
+Content-Type: application/json
+
+{
+  "productId": 5,
+  "quantity": 10
+}
+
+### ─────────────────────────────────────────────
+### 한계 재현: 상품 서비스를 끄고, 느리게 만든다
+### ─────────────────────────────────────────────
+# 1. product-service 를 끈다. 아래 "한계 재현. 주문" 을 보낸다 (5xx)
+# 2. 다시 띄운다. 설정 저장소 product-service.yml 의 shop.product.stock-delay-ms 를 2000 으로 바꾸고 커밋한다
+# 3. busrefresh 를 보낸 뒤 주문을 보낸다. 응답이 2초 넘게 걸린다 (201)
+# 4. 값을 5000 으로 올리고 커밋, busrefresh. 주문이 실패한다 (5xx. 응답 제한 3초)
+# 5. 5초 뒤 "한계 재현. 재고" 를 보낸다. 주문은 실패했는데 재고는 줄어 있다
+# 6. 끝나면 값을 0 으로 되돌리고 커밋, busrefresh
+
+### 한계 재현. 상품 서비스에만 다시 읽게 한다
+POST {{config}}/actuator/busrefresh/product-service:**
+
+### 한계 재현. 주문
+POST {{host}}/orders
+Authorization: Bearer {{userToken}}
+Content-Type: application/json
+
+{
+  "productId": 2,
+  "quantity": 1
+}
+
+### 한계 재현. 재고
+GET {{host}}/products/2
+
+### ─────────────────────────────────────────────
+### Day 10. 회원 서비스, 모놀리식 종료
+### ─────────────────────────────────────────────
+# 8080(shop-monolith)을 끈 상태에서 위에서부터 차례로 보낸다
+
+### 1. 가입. 회원 서비스가 답한다 (201. 이미 가입한 이메일이면 409)
+POST {{host}}/members
+Content-Type: application/json
+
+{
+  "email": "park@example.com",
+  "password": "password1234",
+  "name": "박회원"
+}
+
+### 2. 로그인. 토큰을 회원 서비스가 발급한다 (200). accessToken 을 @userToken 에 적는다
+POST {{host}}/members/login
+Content-Type: application/json
+
+{
+  "email": "user@example.com",
+  "password": "password1234"
+}
+
+### 3. 상품 조회 (200)
+GET {{host}}/products
+
+### 4. 주문 (201)
+POST {{host}}/orders
+Authorization: Bearer {{userToken}}
+Content-Type: application/json
+
+{
+  "productId": 1,
+  "quantity": 1
+}
+
+### 5. 회원의 주문 내역. 회원 서비스가 OpenFeign 으로 주문 서비스를 부른다 (200)
+GET {{host}}/members/1/orders
+Authorization: Bearer {{userToken}}
+
+### 6. 회원 조회. 응답에 role 과 grade 가 있다
+GET {{host}}/members/1
+Authorization: Bearer {{userToken}}
+
+### 판매자 로그인 (200). accessToken 을 @sellerToken 에 적는다
+POST {{host}}/members/login
+Content-Type: application/json
+
+{
+  "email": "seller@example.com",
+  "password": "seller1234"
+}
+
+### 우수 회원 로그인 (200). accessToken 을 @vipToken 에 적는다
+POST {{host}}/members/login
+Content-Type: application/json
+
+{
+  "email": "vip@example.com",
+  "password": "vip12345"
+}
+
+### 판매자가 상점을 연다 (201). 응답의 id 를 @sellerStoreId 에 적는다
+POST {{host}}/stores
+Authorization: Bearer {{sellerToken}}
+Content-Type: application/json
+
+{
+  "name": "판매자 상점"
+}
+
+### 판매자가 자기 상점에 상품을 등록한다 (201. 어제까지는 관리자만 됐다)
+POST {{host}}/products
+Authorization: Bearer {{sellerToken}}
+Content-Type: application/json
+
+{
+  "name": "마우스 패드",
+  "price": 9000,
+  "stock": 100,
+  "origin": "대한민국",
+  "storeId": {{sellerStoreId}}
+}
+
+### 일반 회원은 여전히 상품을 등록하지 못한다 (403. 게이트웨이가 막는다)
+POST {{host}}/products
+Authorization: Bearer {{userToken}}
+Content-Type: application/json
+
+{
+  "name": "마우스 패드",
+  "price": 9000,
+  "stock": 100,
+  "origin": "대한민국",
+  "storeId": {{sellerStoreId}}
+}
+
+### 설정 서버가 내주는 회원 서비스의 설정
+GET {{config}}/member-service/default
+
+### 경로에 없는 주소 (404. 모든 경로를 받던 monolith-route 가 없어졌다)
+GET {{host}}/nothing
+Authorization: Bearer {{userToken}}
+
+### ─────────────────────────────────────────────
+### Day 11. Kafka: 주문이 소식을 남기고 상품이 읽는다
+### ─────────────────────────────────────────────
+
+### A-2. 주문 전의 재고
+GET {{host}}/products/1
+
+### A-2. 주문 (201). 주문 서비스는 재고 차감을 기다리지 않는다. 응답 시간을 본다
+POST {{host}}/orders
+Authorization: Bearer {{userToken}}
+Content-Type: application/json
+
+{
+  "productId": 1,
+  "quantity": 2
+}
+
+### A-2. 주문 뒤의 재고. 잠시 뒤에 주문 수량만큼 줄어 있다
+GET {{host}}/products/1
+
+### A-3. 상품 서비스 리스너에 3초 지연을 넣은 뒤: 위의 주문 → 바로 재고 조회 → 3초 뒤 다시 조회
+
+### 한계 재현. 부하를 주는 동안 보내 본다 (응답 시간이 길어진다)
+POST {{host}}/orders
+Authorization: Bearer {{userToken}}
+Content-Type: application/json
+
+{
+  "productId": 1,
+  "quantity": 1
+}
+
+### ─────────────────────────────────────────────
+### Day 12. Kafka Connect: 코드 없이 잇고, 주문을 쌓는다
+### ─────────────────────────────────────────────
+# Kafka Connect 워커. 게이트웨이를 거치지 않는다
+@connect = http://localhost:8083
+
+### A-1. 설치된 커넥터 종류. JdbcSourceConnector 와 JdbcSinkConnector 가 있어야 한다
+GET {{connect}}/connector-plugins
+
+### A-1. 등록된 커넥터. 처음에는 빈 목록 [] 이다
+GET {{connect}}/connectors
+
+### A-2. 소스 커넥터 등록 (201). demo_items 테이블의 새 줄을 connect-demo_items 토픽에 넣는다
+POST {{connect}}/connectors
+Content-Type: application/json
+
+{
+  "name": "demo-source",
+  "config": {
+    "connector.class": "io.confluent.connect.jdbc.JdbcSourceConnector",
+    "connection.url": "jdbc:mariadb://mariadb:3306/orderdb",
+    "connection.user": "orders",
+    "connection.password": "orders1234",
+    "mode": "incrementing",
+    "incrementing.column.name": "id",
+    "table.whitelist": "demo_items",
+    "topic.prefix": "connect-",
+    "poll.interval.ms": "5000",
+    "tasks.max": "1"
+  }
+}
+
+### A-2. 소스 커넥터 상태. connector.state 와 tasks[0].state 가 모두 RUNNING 이어야 한다
+GET {{connect}}/connectors/demo-source/status
+
+### A-3. 싱크 커넥터 등록 (201). connect-demo_items 토픽의 메시지를 demo_items_copy 테이블에 넣는다
+POST {{connect}}/connectors
+Content-Type: application/json
+
+{
+  "name": "demo-sink",
+  "config": {
+    "connector.class": "io.confluent.connect.jdbc.JdbcSinkConnector",
+    "connection.url": "jdbc:mariadb://mariadb:3306/orderdb",
+    "connection.user": "orders",
+    "connection.password": "orders1234",
+    "topics": "connect-demo_items",
+    "table.name.format": "demo_items_copy",
+    "auto.create": "true",
+    "insert.mode": "upsert",
+    "pk.mode": "record_value",
+    "pk.fields": "id",
+    "tasks.max": "1"
+  }
+}
+
+### A-3. 싱크 커넥터 상태
+GET {{connect}}/connectors/demo-sink/status
+
+### A-3. 싱크 커넥터를 멈춘다 (202). 멈춘 동안 demo_items 에 줄을 넣는다
+PUT {{connect}}/connectors/demo-sink/pause
+
+### A-3. 다시 흐르게 한다 (202). 멈춘 동안 넣은 줄이 한꺼번에 들어온다
+PUT {{connect}}/connectors/demo-sink/resume
+
+### 잘못 등록한 커넥터는 지우고(204) 다시 등록한다. 이름을 바꿔 쓴다
+DELETE {{connect}}/connectors/demo-source
+
+### ─────────────────────────────────────────────
+### Day 12 실습 B. 주문을 Kafka 에 쌓고 싱크 커넥터가 저장한다
+### ─────────────────────────────────────────────
+# 먼저 infra/sql/day12-orders.sql 을 한 번 실행해 orders 테이블을 새 모양으로 만든다
+# "B. 주문" 응답의 orderId 를 적는다
+@orderId = 여기에_주문_번호
+
+### B. orders-sink 커넥터 등록 (201). orders 토픽의 메시지를 orders 테이블에 넣는다
+POST {{connect}}/connectors
+Content-Type: application/json
+
+{
+  "name": "orders-sink",
+  "config": {
+    "connector.class": "io.confluent.connect.jdbc.JdbcSinkConnector",
+    "connection.url": "jdbc:mariadb://mariadb:3306/orderdb",
+    "connection.user": "orders",
+    "connection.password": "orders1234",
+    "topics": "orders",
+    "table.name.format": "orders",
+    "auto.create": "false",
+    "insert.mode": "upsert",
+    "pk.mode": "record_value",
+    "pk.fields": "order_id",
+    "key.converter": "org.apache.kafka.connect.storage.StringConverter",
+    "value.converter": "org.apache.kafka.connect.json.JsonConverter",
+    "value.converter.schemas.enable": "true",
+    "tasks.max": "1"
+  }
+}
+
+### B. orders-sink 상태. 태스크가 FAILED 면 trace 의 첫 줄을 읽는다
+GET {{connect}}/connectors/orders-sink/status
+
+### B. 원인을 고친 뒤 실패한 태스크까지 다시 시작한다 (202 또는 204)
+POST {{connect}}/connectors/orders-sink/restart?includeTasks=true&onlyFailed=true
+
+### B. 설정을 고칠 때는 지우고(204) 다시 등록한다
+DELETE {{connect}}/connectors/orders-sink
+
+### B. 주문 (202). 응답은 주문 번호 하나다. 저장은 싱크 커넥터가 한다
+POST {{host}}/orders
+Authorization: Bearer {{userToken}}
+Content-Type: application/json
+
+{
+  "productId": 1,
+  "quantity": 1
+}
+
+### B. 주문 한 건 조회. 주문 직후에는 404 일 수 있다. 잠시 뒤 200, status 는 PENDING
+GET {{host}}/orders/{{orderId}}
+Authorization: Bearer {{userToken}}
+
+### ─────────────────────────────────────────────
+### Day 12 한계 재현. 받지 말았어야 할 주문이 남는다
+### ─────────────────────────────────────────────
+# 1. infra/sql/day12-stock-zero.sql 을 실행해 5번 상품의 재고를 0 으로 만든다
+# 2. 아래 주문을 보낸다 (202). 응답의 orderId 를 @orderId 에 적는다
+# 3. 위의 "B. 주문 한 건 조회" 를 보낸다. 저장돼 있고 status 는 PENDING 이다
+# 4. product-service 로그에서 "재고가 부족합니다" 를 찾는다
+# 5. 다시 조회한다. 여전히 PENDING 이다
+
+### 한계 재현. 재고 확인 (stock 0)
+GET {{host}}/products/5
+
+### 한계 재현. 재고가 없는 상품 주문 (202)
+POST {{host}}/orders
+Authorization: Bearer {{userToken}}
+Content-Type: application/json
+
+{
+  "productId": 5,
+  "quantity": 1
+}
+
+### ─────────────────────────────────────────────
+### Day 13. Saga: 결제가 실패하면 주문을 취소한다
+### ─────────────────────────────────────────────
+
+### A-1. 싱크 커넥터를 지운다 (204). 주문은 이제 주문 서비스가 직접 저장한다
+DELETE {{connect}}/connectors/orders-sink
+
+### A-1. 주문 (201). 응답의 status 는 PENDING 이다. orderId 를 @orderId 에 적는다
+POST {{host}}/orders
+Authorization: Bearer {{userToken}}
+Content-Type: application/json
+
+{
+  "productId": 1,
+  "quantity": 1
+}
+
+### A-1. 주문 한 건 조회
+GET {{host}}/orders/{{orderId}}
+Authorization: Bearer {{userToken}}
+
+### A-1. 결제 상태. 결제 서비스가 답한다. 100만 원 이하면 COMPLETED, 넘으면 FAILED, 아직이면 PENDING
+GET {{host}}/payments/{{orderId}}/status
+Authorization: Bearer {{userToken}}
+
+### A-2. 정상 흐름. 89,000원 주문 (201, PENDING). 잠시 뒤 조회하면 PAID
+POST {{host}}/orders
+Authorization: Bearer {{userToken}}
+Content-Type: application/json
+
+{
+  "productId": 1,
+  "quantity": 1
+}
+
+### A-2. 결제 실패 흐름. 주문 전의 재고를 적어 둔다
+GET {{host}}/products/3
+
+### A-2. 224만 원 주문 (201, PENDING). 한도 100만 원을 넘는다. orderId 를 @orderId 에 적는다
+POST {{host}}/orders
+Authorization: Bearer {{userToken}}
+Content-Type: application/json
+
+{
+  "productId": 3,
+  "quantity": 7
+}
+
+### A-2. 몇 초 뒤 조회. status 는 CANCELLED, cancelReason 은 PAYMENT_FAILED
+GET {{host}}/orders/{{orderId}}
+Authorization: Bearer {{userToken}}
+
+### A-2. 재고. 줄었다가 원래 값으로 돌아온다
+GET {{host}}/products/3
+
+### ─────────────────────────────────────────────
+### Day 13 실습 B. 재고 부족을 되돌리고, 두 번 와도 한 번만
+### ─────────────────────────────────────────────
+# 5번 상품의 재고가 0 이어야 한다. 아니면 infra/sql/day12-stock-zero.sql 을 실행한다
+
+### B. 재고가 없는 상품 주문 (201, PENDING). orderId 를 @orderId 에 적는다
+POST {{host}}/orders
+Authorization: Bearer {{userToken}}
+Content-Type: application/json
+
+{
+  "productId": 5,
+  "quantity": 1
+}
+
+### B. 몇 초 뒤 조회. status 는 CANCELLED, cancelReason 은 STOCK_REJECTED
+GET {{host}}/orders/{{orderId}}
+Authorization: Bearer {{userToken}}
+
+### B. 결제 상태. 결제가 먼저 끝났으면 REFUNDED, 취소가 먼저 왔으면 CANCELLED
+GET {{host}}/payments/{{orderId}}/status
+Authorization: Bearer {{userToken}}
+
+### B. 재고. 줄인 적이 없으므로 0 그대로다
+GET {{host}}/products/5
+
+### B. 멱등 처리 확인. 콘솔 소비자로 order-cancelled 의 메시지 한 줄을 복사해 콘솔 생산자로 다시 넣는다
+# ./kafka-console-consumer.sh --bootstrap-server localhost:9092 --topic order-cancelled --from-beginning
+# ./kafka-console-producer.sh --bootstrap-server localhost:9092 --topic order-cancelled
+# product-service 로그에 "이미 처리한 이벤트라 건너뛴다" 가 찍히고, 아래 재고는 그대로다
+GET {{host}}/products/3
+
+### ─────────────────────────────────────────────
+### Day 13 한계 재현. 느린 결제가 주문을 멈춘다
+### ─────────────────────────────────────────────
+# 0. 설정 저장소 gateway-service.yml 의 order-route 에 metadata.response-timeout: 30000 을 넣고 커밋한다. 게이트웨이를 다시 띄운다
+# 1. order-service 를 스레드 20개로 다시 띄운다:   .\gradlew.bat bootRun --args="--server.tomcat.threads.max=20"
+# 2. payment-service 를 5초 지연으로 다시 띄운다:  .\gradlew.bat bootRun --args="--shop.chaos.delay-ms=5000"
+# 3. 아래 "주문 상세" 를 한 번 보낸다. 5초쯤 걸린다
+# 4. .\scripts\load-order-details.ps1 -Token "<토큰>" -OrderId "<주문 번호>"
+# 5. 스크립트가 도는 동안 "한계 재현. 주문 생성" 을 보낸다. 결제를 부르지 않는데도 늦다
+# 6. "한계 재현. 바쁜 스레드 수" 를 보낸다
+# 7. 끝나면 0 에서 넣은 metadata 두 줄을 지우고 커밋한다. 게이트웨이, order-service, payment-service 를 인자 없이 다시 띄운다
+
+### 한계 재현. 주문 상세. 응답에 paymentStatus 가 있다 (주문 서비스가 결제 서비스에 물어서 채운다)
+GET {{host}}/orders/{{orderId}}
+Authorization: Bearer {{userToken}}
+
+### 한계 재현. 주문 생성
+POST {{host}}/orders
+Authorization: Bearer {{userToken}}
+Content-Type: application/json
+
+{
+  "productId": 1,
+  "quantity": 1
+}
+
+### 한계 재현. 바쁜 스레드 수 (주문 서비스의 Actuator. 게이트웨이를 거치지 않는다)
+GET http://localhost:{{orderPort}}/actuator/metrics/tomcat.threads.busy
+
+### 한계 재현. 스레드 덤프. http-nio 스레드가 PaymentClient 호출에서 기다리고 있다
+GET http://localhost:{{orderPort}}/actuator/threaddump
+Accept: text/plain
+
+### ─────────────────────────────────────────────
+### Day 14 실습 A. 연쇄 장애를 재현하고 끊어 낸다
+### ─────────────────────────────────────────────
+# A-1 (보호 장치를 붙이기 전)
+#   1. 설정 저장소 order-service.yml 에 server.tomcat.threads.max: 20, gateway-service.yml 의 order-route 에 metadata.response-timeout: 30000
+#   2. payment-service 를 5초 지연으로 다시 띄운다:  .\gradlew.bat bootRun --args="--shop.chaos.delay-ms=5000"
+#   3. .\scripts\load-order-details.ps1 -Token "<토큰>" -OrderId "<주문 번호>"
+#   4. 스크립트가 도는 동안 "A. 주문 생성" 을 보내고 걸린 시간을 적어 둔다
+# A-3 (보호 장치를 붙인 뒤) 같은 순서로 다시 한다
+
+### A. 주문 생성. orderId 를 맨 위 @orderId 에 적는다
+POST {{host}}/orders
+Authorization: Bearer {{userToken}}
+Content-Type: application/json
+
+{
+  "productId": 1,
+  "quantity": 1
+}
+
+### A. 주문 상세. 결제가 느리면 1초 뒤에, 차단기가 열려 있으면 바로 paymentStatus 가 UNKNOWN 으로 온다
+GET {{host}}/orders/{{orderId}}
+Authorization: Bearer {{userToken}}
+
+### A. 차단기 상태 (주문 서비스의 Actuator. 게이트웨이를 거치지 않는다). components.circuitBreakers.details.payment.state
+GET http://localhost:{{orderPort}}/actuator/health
+
+### A. 차단기 목록과 상태
+GET http://localhost:{{orderPort}}/actuator/circuitbreakers
+
+### A. 차단기에서 일어난 일 (성공, 실패, 막힘, 상태 변경)
+GET http://localhost:{{orderPort}}/actuator/circuitbreakerevents/payment
+
+### A. 바쁜 스레드 수
+GET http://localhost:{{orderPort}}/actuator/metrics/tomcat.threads.busy
+
+### ─────────────────────────────────────────────
+### Day 14 실습 B. 재시도와 격벽, 임계값 실험, 게이트웨이
+### ─────────────────────────────────────────────
+# B-1. product-service 를 오류율 30% 로 다시 띄운다:  .\gradlew.bat bootRun --args="--shop.chaos.error-rate=30"
+#      아래 주문 생성을 열 번쯤 보낸다. 모두 201 이면 재시도가 실패를 감춘 것이다
+#      order-service 로그의 "상품 조회 호출" 이 한 주문에 두세 번 찍힌 곳을 찾는다
+
+### B-1. 주문 생성 (상품 조회에 재시도가 걸려 있다)
+POST {{host}}/orders
+Authorization: Bearer {{userToken}}
+Content-Type: application/json
+
+{
+  "productId": 1,
+  "quantity": 1
+}
+
+### B-1. 재시도에서 일어난 일
+GET http://localhost:{{orderPort}}/actuator/retryevents/product
+
+### B-3. 실험 표 첫 줄. 없는 상품을 주문한다 (404). 서너 번 보낸 뒤 바로 아래의 정상 주문을 보낸다
+POST {{host}}/orders
+Authorization: Bearer {{userToken}}
+Content-Type: application/json
+
+{
+  "productId": 999,
+  "quantity": 1
+}
+
+### B-3. 정상 주문. 상품 서비스는 멀쩡한데 무엇이 돌아오는가
+POST {{host}}/orders
+Authorization: Bearer {{userToken}}
+Content-Type: application/json
+
+{
+  "productId": 1,
+  "quantity": 1
+}
+
+### B-4. order-service 를 끄고 보낸다. 게이트웨이가 503 과 안내 문구를 바로 돌려준다
+GET {{host}}/orders
+Authorization: Bearer {{userToken}}
+
+### B-4. 게이트웨이의 차단기 상태
+GET {{host}}/actuator/circuitbreakers
+
+### ─────────────────────────────────────────────
+### Day 14 한계 재현. 어느 서비스에서 느려졌는가
+### ─────────────────────────────────────────────
+# 누군가 한 서비스에 2초 지연을 넣었다. 주문 생성이 2초씩 걸린다. 차단기는 닫혀 있고 오류도 없다
+# 지금 가진 도구(서비스 로그, Actuator)로 어디서 느려졌는지 찾아본다
+
+### 한계 재현. 주문 생성
+POST {{host}}/orders
+Authorization: Bearer {{userToken}}
+Content-Type: application/json
+
+{
+  "productId": 1,
+  "quantity": 1
+}
+
+### ─────────────────────────────────────────────
+### Day 15 실습 A. 추적과 지표
+### ─────────────────────────────────────────────
+# 오늘은 서비스를 고정 포트로 띄운다:  .\scripts\run-fixed-port.ps1 order   (주문 8081, 상품 8084, 회원 8085, 결제 8086, 알림 8087)
+# 위의 @orderPort 에 8081 을 적는다
+# Zipkin localhost:9411 · Prometheus localhost:9090 · Grafana localhost:3000 (admin / admin)
+
+### A-1. 주문 생성. 몇 건 보낸 뒤 Zipkin 에서 serviceName=gateway-service 로 찾는다
+POST {{host}}/orders
+Authorization: Bearer {{userToken}}
+Content-Type: application/json
+
+{
+  "productId": 1,
+  "quantity": 1
+}
+
+### A-1. 주문 상세. 주문 → 결제 구간(회로 차단기의 다른 스레드)이 같은 추적에 붙는지 본다
+GET {{host}}/orders/{{orderId}}
+Authorization: Bearer {{userToken}}
+
+### A-2. 주문 서비스의 지표. http_server_requests_seconds_count 로 시작하는 줄을 찾는다
+GET http://localhost:8081/actuator/prometheus
+
+### A-2. 게이트웨이의 지표
+GET {{host}}/actuator/prometheus
+
+### A-2. Prometheus 에 질의. 긁어 가는 서비스마다 1 이 나온다
+GET http://localhost:9090/api/v1/query?query=up
+
+### A-2. Prometheus 가 긁어 가는 곳과 상태 (화면은 Status → Target health)
+GET http://localhost:9090/api/v1/targets?state=active
+
+### ─────────────────────────────────────────────
+### Day 15 실습 B. 사용자 정의 지표, JSON 로그, 숨은 장애
+### ─────────────────────────────────────────────
+
+### B-1. 주문을 만든 뒤 주문 수 지표를 본다 (Actuator 의 이름은 점으로 쓴다)
+GET http://localhost:8081/actuator/metrics/shop.orders.created
+
+### B-1. Prometheus 에서의 이름은 shop_orders_created_total 이다
+GET http://localhost:9090/api/v1/query?query=shop_orders_created_total
+
+### B-3. Zipkin 에서 1초 넘게 걸린 추적만 찾는다 (화면에서는 minDuration 조건)
+GET http://localhost:9411/api/v2/traces?serviceName=gateway-service&minDuration=1000000&limit=10
+
+### ─────────────────────────────────────────────
+### Day 15 한계 재현. 죽은 것은 알지만 다시 켜는 것은 사람이다
+### ─────────────────────────────────────────────
+# notification-service 의 터미널을 닫는다. 5초 뒤 Prometheus 의 Target health 에서 DOWN 을 확인한다
+# 누가 다시 켜는가. 지금 터미널이 몇 개 열려 있는가
+
+### 한계 재현. up 이 0 인 서비스
+GET http://localhost:9090/api/v1/query?query=up==0
+
+### ─────────────────────────────────────────────
+### Day 16. 컨테이너와 쿠버네티스
+### ─────────────────────────────────────────────
+# Compose 로 띄웠든 쿠버네티스에 올렸든 게이트웨이는 localhost:8000 이다
+#   Compose      게이트웨이 컨테이너가 8000 을 연다. 설정 서버 8888, Eureka 8761 도 열려 있다
+#   쿠버네티스   kubectl port-forward svc/gateway-service 8000:8000 -n shop 을 켜 둔 동안만 열린다
+# 순서: 맨 위의 "일반 회원 로그인" → 응답의 accessToken 을 @userToken 에 → "내 주문 만들기" (201)
+# 새로 만든 DB 라면 회원 번호와 상품 번호가 1 부터 다시 시작한다
+
+### A-2. 설정 서버가 내주는 값. defaultZone 이 ${EUREKA_URL:…} 그대로 보인다 (받는 서비스가 푼다)
+GET {{config}}/order-service/default
+
+### A-2. Eureka 에 등록된 인스턴스. 주소가 컨테이너 IP 이고 포트가 8080 이다
+GET http://localhost:8761/eureka/apps
+Accept: application/json
+
+### A-3. 게이트웨이의 생존 확인 (쿠버네티스가 10초마다 묻는 주소)
+GET {{host}}/actuator/health/liveness
+
+### A-3. 게이트웨이의 준비 확인 (쿠버네티스가 5초마다 묻는 주소)
+GET {{host}}/actuator/health/readiness
+
+### B. 주문 목록. 주문 파드 하나를 지우는 동안 여러 번 보내서 실패하는 요청이 있는지 본다
+GET {{host}}/orders
+Authorization: Bearer {{userToken}}
+
+### ─────────────────────────────────────────────
+### Day 17. Argo CD
+### ─────────────────────────────────────────────
+# 순서와 명령은 docs/day17-argocd.md 에 있다. Argo CD 화면은 https://localhost:8443 (포트 전달을 켜 둔 동안)
+# 쿠버네티스의 게이트웨이는 kubectl port-forward svc/gateway-service 8000:8000 -n shop 을 켜 둔 동안 localhost:8000 이다
+
+### 주문 목록. 주문 파드 수를 Git 에서 바꾸는 동안에도 응답하는지 본다
+GET {{host}}/orders
+Authorization: Bearer {{userToken}}
+
+### ─────────────────────────────────────────────
+### Day 17 종합 과제 2. 배송 서비스
+### ─────────────────────────────────────────────
+# 안내문은 docs/task-2.md. Compose 로 띄운다 (.\scripts\task2.ps1 up -d --build)
+# 순서: 맨 위의 "일반 회원 로그인" → accessToken 을 @userToken 에 → 아래 주문 → 응답의 orderId 를 @orderId 에
+# 배송 서비스에 직접 만든 주소(API)가 있으면 이 절 아래에 요청을 더한다
+
+### ① 배송지가 있는 주문 (201, PENDING). 응답에 address 가 보인다
+POST {{host}}/orders
+Authorization: Bearer {{userToken}}
+Content-Type: application/json
+
+{
+  "productId": 1,
+  "quantity": 1,
+  "address": "서울시 강서구 마곡중앙로 1"
+}
+
+### ① 몇 초 뒤 조회. status 는 PAID. 배송 서비스 로그에 배송을 만든 흔적이 있어야 한다
+GET {{host}}/orders/{{orderId}}
+Authorization: Bearer {{userToken}}
+
+### ① 같은 이벤트를 한 번 더 넣는다. 배송은 하나여야 한다
+# docker compose -f infra/compose.yaml exec kafka bash 로 들어가 /opt/kafka/bin 에서
+#   ./kafka-console-consumer.sh --bootstrap-server localhost:9092 --topic payment-completed --from-beginning
+# 방금 주문의 줄을 복사하고 Ctrl+C. 이어서
+#   ./kafka-console-producer.sh --bootstrap-server localhost:9092 --topic payment-completed
+# 에 붙여 넣는다. 배송 서비스의 로그와 DB(deliverydb)를 본다
+
+### ② 배송할 수 없는 주소로 주문 (201, PENDING). 주문은 일단 받아진다
+POST {{host}}/orders
+Authorization: Bearer {{userToken}}
+Content-Type: application/json
+
+{
+  "productId": 1,
+  "quantity": 1,
+  "address": "배송불가 지역 1번지"
+}
+
+### ② 몇 초 뒤 조회. status 는 CANCELLED 여야 한다. cancelReason 은 직접 정한 값이다
+GET {{host}}/orders/{{orderId}}
+Authorization: Bearer {{userToken}}
+
+### ② 결제 상태. 결제가 끝난 뒤에 되돌렸으므로 REFUNDED 여야 한다
+GET {{host}}/payments/{{orderId}}/status
+Authorization: Bearer {{userToken}}
+
+### ② 재고. 주문 전의 수로 돌아와야 한다
+GET {{host}}/products/1
+
+### ③ 주문 상세에 배송 상태가 보인다 (①의 주문 번호로)
+GET {{host}}/orders/{{orderId}}
+Authorization: Bearer {{userToken}}
+
+### ③ 배송 서비스를 내리고(.\scripts\task2.ps1 stop delivery-service) 같은 요청을 여러 번 보낸다
+# 주문 상세는 200 이고 배송 상태 자리에 대체 응답이 온다. 응답 시간을 본다
+GET {{host}}/orders/{{orderId}}
+Authorization: Bearer {{userToken}}
+
+### ③ 주문 서비스의 회로 차단기 상태. 컨테이너의 주문 서비스는 포트를 열지 않았다. 컨테이너 안에서 묻는다
+# .\scripts\task2.ps1 exec order-service curl -s localhost:8080/actuator/health
+
+### ④ Prometheus 가 배송 서비스를 긁어 가는지 (delivery-service:8080 이 up)
+GET http://localhost:9090/api/v1/targets?state=active
+
+### ④ 직접 만든 지표를 Prometheus 에서 찾는다. 이름은 자기가 정한 것으로 바꾼다
+GET http://localhost:9090/api/v1/query?query=%7B__name__%3D~%22shop_.*%22%7D

@@ -1,0 +1,52 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: config-service
+spec:
+  replicas: 1
+  selector:
+    matchLabels: { app: config-service }
+  template:
+    metadata:
+      labels: { app: config-service }
+    spec:
+      containers:
+        - name: config-service
+          image: msa-shop/config-service:1.0.0
+          imagePullPolicy: IfNotPresent
+          ports: [{ containerPort: 8888 }]
+          env:
+            - name: SPRING_PROFILES_ACTIVE
+              value: native
+            - name: SPRING_RABBITMQ_HOST
+              value: rabbitmq
+            - name: JAVA_TOOL_OPTIONS
+              value: -XX:MaxRAMPercentage=40.0
+          volumeMounts:
+            - name: config-repo
+              mountPath: /config-repo
+              readOnly: true
+          startupProbe:
+            httpGet: { path: /actuator/health/liveness, port: 8888 }
+            periodSeconds: 5
+            failureThreshold: 24
+          livenessProbe:
+            httpGet: { path: /actuator/health/liveness, port: 8888 }
+            periodSeconds: 10
+          readinessProbe:
+            httpGet: { path: /actuator/health/readiness, port: 8888 }
+            periodSeconds: 5
+          resources:
+            requests: { memory: 256Mi, cpu: 100m }
+            limits: { memory: 512Mi }
+      volumes:
+        - name: config-repo
+          configMap:
+            name: msa-shop-config
+---
+apiVersion: v1
+kind: Service
+metadata: { name: config-service }
+spec:
+  selector: { app: config-service }
+  ports: [{ port: 8888, targetPort: 8888 }]

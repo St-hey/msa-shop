@@ -1,0 +1,14 @@
+.gradle/
+build/
+out/
+.idea/
+*.iml
+.vscode/
+bin/
+*.p12
+*.jks
+*.pem
+*.key
+.env
+.env.*
+http-client.private.env.json

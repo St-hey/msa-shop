@@ -1,0 +1,47 @@
+server:
+  port: 8888
+
+spring:
+  application:
+    name: config-service
+  rabbitmq:
+    host: localhost
+    port: 5672
+    username: shop
+    password: shop1234
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,busrefresh
+
+---
+spring:
+  config:
+    activate:
+      on-profile: "!native"
+  cloud:
+    config:
+      server:
+        git:
+          uri: file:///${user.home}/msa-shop-config
+          default-label: main
+
+encrypt:
+  key-store:
+    location: file:${user.home}/msa-shop-keys/config-service.p12
+    password: ${KEYSTORE_PASSWORD}
+    alias: shop-config
+    type: PKCS12
+
+---
+spring:
+  config:
+    activate:
+      on-profile: native
+  cloud:
+    config:
+      server:
+        native:
+          search-locations: ${CONFIG_REPO_LOCATION:file:/config-repo/}

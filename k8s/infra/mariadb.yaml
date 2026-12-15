@@ -1,0 +1,80 @@
+apiVersion: v1
+kind: Secret
+metadata: { name: mariadb-root }
+stringData: { MARIADB_ROOT_PASSWORD: root1234 }
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: { name: mariadb-init }
+data:
+  01-databases.sql: |
+    CREATE DATABASE orderdb;
+    CREATE USER 'orders'@'%' IDENTIFIED BY 'orders1234';
+    GRANT ALL ON orderdb.* TO 'orders'@'%';
+
+    CREATE DATABASE productdb;
+    CREATE USER 'products'@'%' IDENTIFIED BY 'products1234';
+    GRANT ALL ON productdb.* TO 'products'@'%';
+
+    CREATE DATABASE memberdb;
+    CREATE USER 'members'@'%' IDENTIFIED BY 'members1234';
+    GRANT ALL ON memberdb.* TO 'members'@'%';
+
+    CREATE DATABASE paymentdb;
+    CREATE USER 'payments'@'%' IDENTIFIED BY 'payments1234';
+    GRANT ALL ON paymentdb.* TO 'payments'@'%';
+  02-payment-tables.sql: |
+    CREATE TABLE IF NOT EXISTS paymentdb.payments (
+        id         BIGINT      NOT NULL AUTO_INCREMENT,
+        order_id   VARCHAR(36) NOT NULL,
+        amount     INT         NOT NULL,
+        status     VARCHAR(20) NOT NULL,
+        created_at DATETIME(6) NOT NULL,
+        PRIMARY KEY (id),
+        UNIQUE KEY uk_payments_order (order_id)
+    );
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mariadb
+spec:
+  replicas: 1
+  strategy: { type: Recreate }
+  selector:
+    matchLabels: { app: mariadb }
+  template:
+    metadata:
+      labels: { app: mariadb }
+    spec:
+      enableServiceLinks: false
+      containers:
+        - name: mariadb
+          image: mariadb:11.8
+          ports: [{ containerPort: 3306 }]
+          envFrom:
+            - secretRef: { name: mariadb-root }
+          volumeMounts:
+            - name: init
+              mountPath: /docker-entrypoint-initdb.d
+            - name: data
+              mountPath: /var/lib/mysql
+          readinessProbe:
+            tcpSocket: { port: 3306 }
+            periodSeconds: 5
+          resources:
+            requests: { memory: 256Mi, cpu: 100m }
+            limits: { memory: 512Mi }
+      volumes:
+        - name: init
+          configMap:
+            name: mariadb-init
+        - name: data
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata: { name: mariadb }
+spec:
+  selector: { app: mariadb }
+  ports: [{ port: 3306, targetPort: 3306 }]

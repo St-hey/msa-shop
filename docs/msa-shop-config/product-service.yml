@@ -1,0 +1,38 @@
+spring:
+  datasource:
+    url: jdbc:mariadb://localhost:3306/productdb
+    username: products
+    password: products1234
+  jpa:
+    hibernate:
+      ddl-auto: update
+    open-in-view: false
+  kafka:
+    bootstrap-servers: localhost:9092
+    producer:
+      value-serializer: org.springframework.kafka.support.serializer.JacksonJsonSerializer
+      properties:
+        "[spring.json.add.type.headers]": false
+    consumer:
+      group-id: product-service
+      auto-offset-reset: earliest
+      value-deserializer: org.springframework.kafka.support.serializer.JacksonJsonDeserializer
+      properties:
+        "[spring.json.use.type.headers]": false
+
+server:
+  port: 0
+
+eureka:
+  instance:
+    instance-id: ${spring.application.name}:${random.value}
+
+management:
+  endpoints.web.exposure.include: health,env,refresh,prometheus
+
+shop:
+  product:
+    stock-delay-ms: 0
+  chaos:
+    delay-ms: 0
+    error-rate: 0

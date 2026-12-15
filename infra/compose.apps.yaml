@@ -1,0 +1,183 @@
+services:
+  config-service:
+    build: ../config-service
+    image: msa-shop/config-service:1.0.0
+    ports: ["8888:8888"]
+    environment:
+      SPRING_PROFILES_ACTIVE: native
+      SPRING_RABBITMQ_HOST: rabbitmq
+      JAVA_TOOL_OPTIONS: -XX:MaxRAMPercentage=40.0
+    volumes:
+      - ../docs/msa-shop-config:/config-repo:ro
+    healthcheck:
+      test: ["CMD", "curl", "-fs", "http://localhost:8888/application/default"]
+      interval: 5s
+      timeout: 3s
+      retries: 36
+      start_period: 20s
+    depends_on: [rabbitmq]
+    mem_limit: 512m
+    restart: on-failure
+
+  discovery-service:
+    build: ../discovery-service
+    image: msa-shop/discovery-service:1.0.0
+    ports: ["8761:8761"]
+    environment:
+      JAVA_TOOL_OPTIONS: -XX:MaxRAMPercentage=40.0
+    healthcheck:
+      test: ["CMD", "curl", "-fs", "http://localhost:8761/actuator/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 36
+      start_period: 20s
+    mem_limit: 512m
+    restart: on-failure
+
+  gateway-service:
+    build: ../gateway-service
+    image: msa-shop/gateway-service:1.0.0
+    ports: ["8000:8000"]
+    environment:
+      CONFIG_URL: http://config-service:8888
+      SPRING_CLOUD_CONFIG_FAILFAST: "true"
+      EUREKA_URL: http://discovery-service:8761/eureka/
+      EUREKA_INSTANCE_PREFERIPADDRESS: "true"
+      SPRING_RABBITMQ_HOST: rabbitmq
+      MANAGEMENT_TRACING_EXPORT_ZIPKIN_ENDPOINT: http://zipkin:9411/api/v2/spans
+      JAVA_TOOL_OPTIONS: -XX:MaxRAMPercentage=40.0
+    depends_on:
+      config-service:
+        condition: service_healthy
+      discovery-service:
+        condition: service_healthy
+    mem_limit: 640m
+    restart: on-failure
+
+  order-service:
+    build: ../order-service
+    image: msa-shop/order-service:1.0.0
+    environment:
+      SERVER_PORT: 8080
+      CONFIG_URL: http://config-service:8888
+      SPRING_CLOUD_CONFIG_FAILFAST: "true"
+      EUREKA_URL: http://discovery-service:8761/eureka/
+      EUREKA_INSTANCE_PREFERIPADDRESS: "true"
+      SPRING_DATASOURCE_URL: jdbc:mariadb://mariadb:3306/orderdb
+      SPRING_KAFKA_BOOTSTRAPSERVERS: kafka:29092
+      SPRING_RABBITMQ_HOST: rabbitmq
+      MANAGEMENT_TRACING_EXPORT_ZIPKIN_ENDPOINT: http://zipkin:9411/api/v2/spans
+      JAVA_TOOL_OPTIONS: -XX:MaxRAMPercentage=40.0
+    depends_on:
+      config-service:
+        condition: service_healthy
+      discovery-service:
+        condition: service_healthy
+      mariadb:
+        condition: service_started
+      kafka:
+        condition: service_started
+    mem_limit: 640m
+    restart: on-failure
+
+  product-service:
+    build: ../product-service
+    image: msa-shop/product-service:1.0.0
+    environment:
+      SERVER_PORT: 8080
+      CONFIG_URL: http://config-service:8888
+      SPRING_CLOUD_CONFIG_FAILFAST: "true"
+      EUREKA_URL: http://discovery-service:8761/eureka/
+      EUREKA_INSTANCE_PREFERIPADDRESS: "true"
+      SPRING_DATASOURCE_URL: jdbc:mariadb://mariadb:3306/productdb
+      SPRING_KAFKA_BOOTSTRAPSERVERS: kafka:29092
+      SPRING_RABBITMQ_HOST: rabbitmq
+      MANAGEMENT_TRACING_EXPORT_ZIPKIN_ENDPOINT: http://zipkin:9411/api/v2/spans
+      JAVA_TOOL_OPTIONS: -XX:MaxRAMPercentage=40.0
+    depends_on:
+      config-service:
+        condition: service_healthy
+      discovery-service:
+        condition: service_healthy
+      mariadb:
+        condition: service_started
+      kafka:
+        condition: service_started
+    mem_limit: 640m
+    restart: on-failure
+
+  member-service:
+    build: ../member-service
+    image: msa-shop/member-service:1.0.0
+    environment:
+      SERVER_PORT: 8080
+      CONFIG_URL: http://config-service:8888
+      SPRING_CLOUD_CONFIG_FAILFAST: "true"
+      EUREKA_URL: http://discovery-service:8761/eureka/
+      EUREKA_INSTANCE_PREFERIPADDRESS: "true"
+      SPRING_DATASOURCE_URL: jdbc:mariadb://mariadb:3306/memberdb
+      SPRING_RABBITMQ_HOST: rabbitmq
+      MANAGEMENT_TRACING_EXPORT_ZIPKIN_ENDPOINT: http://zipkin:9411/api/v2/spans
+      JAVA_TOOL_OPTIONS: -XX:MaxRAMPercentage=40.0
+    depends_on:
+      config-service:
+        condition: service_healthy
+      discovery-service:
+        condition: service_healthy
+      mariadb:
+        condition: service_started
+    mem_limit: 640m
+    restart: on-failure
+
+  payment-service:
+    build: ../payment-service
+    image: msa-shop/payment-service:1.0.0
+    environment:
+      SERVER_PORT: 8080
+      CONFIG_URL: http://config-service:8888
+      SPRING_CLOUD_CONFIG_FAILFAST: "true"
+      EUREKA_URL: http://discovery-service:8761/eureka/
+      EUREKA_INSTANCE_PREFERIPADDRESS: "true"
+      SPRING_DATASOURCE_URL: jdbc:mariadb://mariadb:3306/paymentdb
+      SPRING_KAFKA_BOOTSTRAPSERVERS: kafka:29092
+      SPRING_RABBITMQ_HOST: rabbitmq
+      MANAGEMENT_TRACING_EXPORT_ZIPKIN_ENDPOINT: http://zipkin:9411/api/v2/spans
+      JAVA_TOOL_OPTIONS: -XX:MaxRAMPercentage=40.0
+    depends_on:
+      config-service:
+        condition: service_healthy
+      discovery-service:
+        condition: service_healthy
+      mariadb:
+        condition: service_started
+      kafka:
+        condition: service_started
+    mem_limit: 640m
+    restart: on-failure
+
+  notification-service:
+    build: ../notification-service
+    image: msa-shop/notification-service:1.0.0
+    environment:
+      SERVER_PORT: 8080
+      CONFIG_URL: http://config-service:8888
+      SPRING_CLOUD_CONFIG_FAILFAST: "true"
+      EUREKA_URL: http://discovery-service:8761/eureka/
+      EUREKA_INSTANCE_PREFERIPADDRESS: "true"
+      SPRING_KAFKA_BOOTSTRAPSERVERS: kafka:29092
+      SPRING_RABBITMQ_HOST: rabbitmq
+      MANAGEMENT_TRACING_EXPORT_ZIPKIN_ENDPOINT: http://zipkin:9411/api/v2/spans
+      JAVA_TOOL_OPTIONS: -XX:MaxRAMPercentage=40.0
+    depends_on:
+      config-service:
+        condition: service_healthy
+      discovery-service:
+        condition: service_healthy
+      kafka:
+        condition: service_started
+    mem_limit: 640m
+    restart: on-failure
+
+  prometheus:
+    volumes:
+      - ./prometheus/prometheus.apps.yml:/etc/prometheus/prometheus.yml:ro

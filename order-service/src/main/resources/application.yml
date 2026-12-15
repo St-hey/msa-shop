@@ -1,0 +1,23 @@
+spring:
+  application:
+    name: order-service
+  config:
+    import: "optional:configserver:${CONFIG_URL:http://localhost:8888}"
+  jpa:
+    hibernate:
+      ddl-auto: update
+
+server:
+  port: 0
+  tomcat:
+    mbeanregistry:
+      enabled: true
+
+eureka:
+  instance:
+    instance-id: ${spring.application.name}:${random.value}
+
+management:
+  endpoints.web.exposure.include: health,env,refresh,metrics,threaddump,circuitbreakers,circuitbreakerevents,retries,retryevents,prometheus
+  endpoint.health.show-details: always
+  endpoint.env.show-values: always

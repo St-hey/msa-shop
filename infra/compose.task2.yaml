@@ -1,0 +1,30 @@
+services:
+  delivery-service:
+    build: ../delivery-service
+    image: msa-shop/delivery-service:1.0.0
+    environment:
+      SERVER_PORT: 8080
+      CONFIG_URL: http://config-service:8888
+      SPRING_CLOUD_CONFIG_FAILFAST: "true"
+      EUREKA_URL: http://discovery-service:8761/eureka/
+      EUREKA_INSTANCE_PREFERIPADDRESS: "true"
+      SPRING_DATASOURCE_URL: jdbc:mariadb://mariadb:3306/deliverydb
+      SPRING_KAFKA_BOOTSTRAPSERVERS: kafka:29092
+      SPRING_RABBITMQ_HOST: rabbitmq
+      MANAGEMENT_TRACING_EXPORT_ZIPKIN_ENDPOINT: http://zipkin:9411/api/v2/spans
+      JAVA_TOOL_OPTIONS: -XX:MaxRAMPercentage=40.0
+    depends_on:
+      config-service:
+        condition: service_healthy
+      discovery-service:
+        condition: service_healthy
+      mariadb:
+        condition: service_started
+      kafka:
+        condition: service_started
+    mem_limit: 640m
+    restart: on-failure
+
+  prometheus:
+    volumes:
+      - ./prometheus/prometheus.task2.yml:/etc/prometheus/prometheus.yml:ro

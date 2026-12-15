@@ -1,0 +1,337 @@
+apiVersion: v1
+kind: ConfigMap
+metadata: { name: msa-shop-config }
+data:
+  application.yml: |
+    jwt:
+      secret: msa-shop-day07-secret-key-0123456789
+      expiration-minutes: 30
+
+    eureka:
+      client:
+        service-url:
+          defaultZone: ${EUREKA_URL:http://localhost:8761/eureka/}
+      instance:
+        hostname: localhost
+
+    spring:
+      rabbitmq:
+        host: localhost
+        port: 5672
+        username: shop
+        password: shop1234
+      kafka:
+        template:
+          observation-enabled: true
+        listener:
+          observation-enabled: true
+
+    management:
+      tracing:
+        sampling:
+          probability: 1.0
+        export:
+          zipkin:
+            endpoint: http://localhost:9411/api/v2/spans
+      metrics:
+        tags:
+          application: ${spring.application.name}
+        distribution:
+          percentiles-histogram:
+            http.server.requests: true
+
+    logging:
+      structured:
+        format:
+          console: ecs
+  gateway-service.yml: |
+    spring:
+      cloud:
+        gateway:
+          server:
+            webflux:
+              routes:
+                - id: order-route
+                  uri: lb://order-service
+                  predicates:
+                    - Path=/orders/**
+                  filters:
+                    - AddRequestHeader=X-From-Gateway, true
+                    - name: Logging
+                      args:
+                        label: 주문
+                    - name: CircuitBreaker
+                      args:
+                        name: orderRoute
+                        fallbackUri: forward:/fallback/orders
+                - id: order-v1-route
+                  uri: lb://order-service
+                  predicates:
+                    - Path=/v1/orders/**
+                  filters:
+                    - AddRequestHeader=X-From-Gateway, true
+                    - RewritePath=/v1/?(?<segment>.*), /$\{segment}
+                - id: product-v1-route
+                  uri: lb://product-service
+                  predicates:
+                    - Path=/v1/products/**
+                  filters:
+                    - StripPrefix=1
+                - id: member-v1-route
+                  uri: lb://member-service
+                  predicates:
+                    - Path=/v1/members/**
+                  filters:
+                    - StripPrefix=1
+                - id: product-admin-route
+                  uri: lb://product-service
+                  predicates:
+                    - Path=/products/**
+                    - Method=POST
+                  filters:
+                    - RequireRole=ADMIN,SELLER
+                - id: product-route
+                  uri: lb://product-service
+                  predicates:
+                    - Path=/products/**
+                - id: store-route
+                  uri: lb://product-service
+                  predicates:
+                    - Path=/stores/**
+                - id: member-route
+                  uri: lb://member-service
+                  predicates:
+                    - Path=/members/**
+                - id: payment-route
+                  uri: lb://payment-service
+                  predicates:
+                    - Path=/payments/**
+
+    resilience4j:
+      circuitbreaker:
+        instances:
+          orderRoute:
+            slidingWindowType: COUNT_BASED
+            slidingWindowSize: 10
+            minimumNumberOfCalls: 5
+            failureRateThreshold: 50
+            waitDurationInOpenState: 10s
+            permittedNumberOfCallsInHalfOpenState: 3
+      timelimiter:
+        instances:
+          orderRoute:
+            timeoutDuration: 4s
+  member-service.yml: |
+    spring:
+      datasource:
+        url: jdbc:mariadb://localhost:3306/memberdb
+        username: members
+        password: members1234
+      jpa:
+        hibernate:
+          ddl-auto: update
+        open-in-view: false
+      cloud:
+        openfeign:
+          client:
+            config:
+              default:
+                connectTimeout: 1000
+                readTimeout: 3000
+
+    server:
+      port: 0
+
+    eureka:
+      instance:
+        instance-id: ${spring.application.name}:${random.value}
+
+    management:
+      endpoints.web.exposure.include: health,env,refresh,prometheus
+  notification-service.yml: |
+    spring:
+      kafka:
+        bootstrap-servers: localhost:9092
+        consumer:
+          group-id: notification-service
+          auto-offset-reset: earliest
+          max-poll-records: 50
+          value-deserializer: org.springframework.kafka.support.serializer.JacksonJsonDeserializer
+          properties:
+            "[spring.json.use.type.headers]": false
+
+    server:
+      port: 0
+
+    eureka:
+      instance:
+        instance-id: ${spring.application.name}:${random.value}
+
+    management:
+      endpoints.web.exposure.include: health,env,refresh,prometheus
+
+    shop:
+      chaos:
+        delay-ms: 0
+  order-service-dev.yml: |
+    order:
+      max-quantity: 100
+  order-service-prod.yml: |
+    order:
+      max-quantity: 10
+  order-service.yml: |
+    order:
+      max-quantity: 10
+
+    server:
+      tomcat:
+        threads:
+          max: 20
+
+    spring:
+      datasource:
+        url: jdbc:mariadb://localhost:3306/orderdb
+        username: orders
+        password: orders1234
+      kafka:
+        bootstrap-servers: localhost:9092
+        producer:
+          value-serializer: org.springframework.kafka.support.serializer.JacksonJsonSerializer
+          properties:
+            "[spring.json.add.type.headers]": false
+        consumer:
+          group-id: order-service
+          auto-offset-reset: earliest
+          value-deserializer: org.springframework.kafka.support.serializer.JacksonJsonDeserializer
+          properties:
+            "[spring.json.use.type.headers]": false
+      cloud:
+        openfeign:
+          client:
+            config:
+              default:
+                connectTimeout: 1000
+                readTimeout: 3000
+              product-service:
+                loggerLevel: full
+              payment-service:
+                readTimeout: 8000
+        circuitbreaker:
+          resilience4j:
+            enableSemaphoreDefaultBulkhead: true
+
+    resilience4j:
+      circuitbreaker:
+        instances:
+          payment:
+            slidingWindowType: COUNT_BASED
+            slidingWindowSize: 10
+            minimumNumberOfCalls: 5
+            failureRateThreshold: 50
+            waitDurationInOpenState: 10s
+            permittedNumberOfCallsInHalfOpenState: 3
+          product:
+            slidingWindowType: COUNT_BASED
+            slidingWindowSize: 20
+            minimumNumberOfCalls: 10
+            failureRateThreshold: 60
+            waitDurationInOpenState: 10s
+            permittedNumberOfCallsInHalfOpenState: 3
+            ignoreExceptions:
+              - com.example.shop.common.NotFoundException
+      timelimiter:
+        instances:
+          payment:
+            timeoutDuration: 1s
+      retry:
+        instances:
+          product:
+            maxAttempts: 3
+            waitDuration: 200ms
+            enableExponentialBackoff: true
+            exponentialBackoffMultiplier: 2
+            ignoreExceptions:
+              - com.example.shop.common.NotFoundException
+      bulkhead:
+        instances:
+          payment:
+            maxConcurrentCalls: 5
+            maxWaitDuration: 0
+
+    logging:
+      level:
+        com.example.shop.order.client.ProductClient: DEBUG
+  payment-service.yml: |
+    spring:
+      datasource:
+        url: jdbc:mariadb://localhost:3306/paymentdb
+        username: payments
+        password: payments1234
+      jpa:
+        open-in-view: false
+      kafka:
+        bootstrap-servers: localhost:9092
+        producer:
+          value-serializer: org.springframework.kafka.support.serializer.JacksonJsonSerializer
+          properties:
+            "[spring.json.add.type.headers]": false
+        consumer:
+          group-id: payment-service
+          auto-offset-reset: earliest
+          value-deserializer: org.springframework.kafka.support.serializer.JacksonJsonDeserializer
+          properties:
+            "[spring.json.use.type.headers]": false
+
+    server:
+      port: 0
+
+    eureka:
+      instance:
+        instance-id: ${spring.application.name}:${random.value}
+
+    management:
+      endpoints.web.exposure.include: health,env,refresh,prometheus
+
+    shop:
+      chaos:
+        delay-ms: 0
+        error-rate: 0
+  product-service.yml: |
+    spring:
+      datasource:
+        url: jdbc:mariadb://localhost:3306/productdb
+        username: products
+        password: products1234
+      jpa:
+        hibernate:
+          ddl-auto: update
+        open-in-view: false
+      kafka:
+        bootstrap-servers: localhost:9092
+        producer:
+          value-serializer: org.springframework.kafka.support.serializer.JacksonJsonSerializer
+          properties:
+            "[spring.json.add.type.headers]": false
+        consumer:
+          group-id: product-service
+          auto-offset-reset: earliest
+          value-deserializer: org.springframework.kafka.support.serializer.JacksonJsonDeserializer
+          properties:
+            "[spring.json.use.type.headers]": false
+
+    server:
+      port: 0
+
+    eureka:
+      instance:
+        instance-id: ${spring.application.name}:${random.value}
+
+    management:
+      endpoints.web.exposure.include: health,env,refresh,prometheus
+
+    shop:
+      product:
+        stock-delay-ms: 0
+      chaos:
+        delay-ms: 0
+        error-rate: 0
